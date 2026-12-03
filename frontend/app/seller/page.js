@@ -30,11 +30,11 @@ export default function SellerDashboardPage() {
     if (!user) return
     const loadShops = async () => {
       try {
-        const res = await shopsAPI.getAll({ owner: user.id || user._id })
-        // Fix: previously only ever kept shops?.[0] — a seller with two
-        // or more shops would silently only ever see and manage the
-        // first one, with no way to reach the others at all. Now keeps
-        // the full list.
+        // Fix: was shopsAPI.getAll({ owner }), the public listing, which
+        // only returns ACTIVE shops and stops at 12. A seller whose shop
+        // was deactivated saw "create your first shop" instead of their
+        // own shop. getMine returns every shop this seller owns.
+        const res = await shopsAPI.getMine()
         const allShops = res.data.shops || []
         setShops(allShops)
         if (allShops.length > 0) {
@@ -74,7 +74,7 @@ export default function SellerDashboardPage() {
     <CenteredMessage
       icon={<AlertTriangle size={36} color={colors.muted} strokeWidth={1.5} />}
       title="Couldn't load your shops"
-      subtitle="Please refresh and try again."
+      subtitle="Refresh the page to try again."
     />
   )
 

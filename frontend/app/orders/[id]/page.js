@@ -23,6 +23,18 @@ const statusStyles = {
 
 const steps = ['placed', 'confirmed', 'processing', 'shipped', 'delivered']
 
+const paymentLabels = {
+  cod:  'Cash on Delivery',
+  card: 'Credit / Debit Card',
+  upi:  'UPI',
+}
+
+// Product images may be URL strings or { url, public_id } objects
+const itemImage = (item) => {
+  const raw = item.product?.images?.[0]
+  return typeof raw === 'string' ? raw : raw?.url
+}
+
 export default function OrderDetailPage({ params }) {
   return (
     <Suspense fallback={<PageSkeleton />}>
@@ -81,8 +93,12 @@ function OrderDetailContent({ params }) {
 
   const status = statusStyles[order.orderStatus] || statusStyles.placed
   const stepIndex = steps.indexOf(order.orderStatus)
-  const orderDate = new Date(order.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+  const orderDate = new Date(order.createdAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })
   const isCancelled = order.orderStatus === 'cancelled'
+  const address = order.shippingAddress || {}
+  const isCod = order.paymentMethod === 'cod'
+  const isPaid = order.paymentStatus === 'paid'
+  const shippingCost = order.shippingCost ?? 0
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: colors.surface, fontFamily: font.family }}>
@@ -98,7 +114,7 @@ function OrderDetailContent({ params }) {
               Order confirmed!
             </h1>
             <p style={{ fontSize: font.base, color: colors.muted, margin: '0 0 1.25rem' }}>
-              Thanks for your order. We'll send updates as it progresses.
+              Thanks for your order. You can track its progress on this page.
             </p>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: radius.full, padding: '5px 14px' }}>
               <span style={{ fontSize: '12px', fontWeight: 700, color: '#16A34A', letterSpacing: '0.05em' }}>
@@ -176,24 +192,26 @@ function OrderDetailContent({ params }) {
             </p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {order.items.map((item, idx) => (
+            {order.items.map((item, idx) => {
+              const src = itemImage(item)
+              const size = item.size || item.selectedSize
+              const color = item.color || item.selectedColor
+              return (
               <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{ width: '48px', height: '48px', minWidth: '48px', borderRadius: radius.md, backgroundColor: colors.surface, border: `1px solid ${colors.border}`, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {item.images?.[0]
-                    ? <img src={item.images[0]} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {src
+                    ? <img src={src} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     : <Package size={20} color={colors.muted} strokeWidth={1.5} />
                   }
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ fontSize: font.base, fontWeight: 600, color: colors.dark, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</p>
-                  {/* Fix: was item.size / item.color, fields that don't
-                      exist on the order — the checkout fix that saves
-                      selectedSize/selectedColor to the backend needs a
-                      matching read here, same field name end to end. */}
+                  {/* The Order model stores size/colour as `size` / `color`.
+                      selectedSize/selectedColor are kept as a fallback. */}
                   <p style={{ fontSize: font.sm, color: colors.muted, margin: '2px 0 0' }}>
                     Qty: {item.quantity}
-                    {item.selectedSize  && ` · ${item.selectedSize}`}
-                    {item.selectedColor && ` · ${item.selectedColor}`}
+                    {size  && ` · Size: ${size}`}
+                    {color && ` · ${color}`}
                   </p>
                 </div>
                 {/* Fix: was a hardcoded $ — every other page in the app
@@ -204,7 +222,8 @@ function OrderDetailContent({ params }) {
                   ₹{Math.round(item.price * item.quantity)}
                 </span>
               </div>
-            ))}
+              )
+            })}
           </div>
         </div>
 
@@ -217,8 +236,8 @@ function OrderDetailContent({ params }) {
             )}
             <Row
               label="Shipping"
-              value={order.shippingCost === 0 ? 'Free' : `₹${order.shippingCost.toFixed(2)}`}
-              green={order.shippingCost === 0}
+              value={shippingCost === 0 ? 'Free' : `₹${shippingCost.toFixed(2)}`}
+              green={shippingCost === 0}
             />
             <div style={{ borderTop: `1px solid ${colors.border}`, paddingTop: '10px', display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: font.base }}>
               <span style={{ color: colors.dark }}>Total</span>
@@ -235,10 +254,16 @@ function OrderDetailContent({ params }) {
               <p style={{ fontSize: '11px', fontWeight: 700, color: colors.muted, textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>Shipping to</p>
             </div>
             <p style={{ fontSize: font.sm, color: colors.dark, margin: 0, lineHeight: 1.6 }}>
-              {order.shippingAddress.street}<br />
-              {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.zip}<br />
-              {order.shippingAddress.country}
+              {address.fullName && <><strong style={{ fontWeight: 600 }}>{address.fullName}</strong><br /></>}
+              {address.street}<br />
+              {address.city}, {address.state} {address.zip}<br />
+              {address.country}
             </p>
+            {address.phone && (
+              <p style={{ fontSize: font.sm, color: colors.muted, margin: '6px 0 0' }}>
+                Phone: <a href={`tel:+91${address.phone}`} style={{ color: colors.dark, textDecoration: 'none', fontWeight: 600 }}>{address.phone}</a>
+              </p>
+            )}
           </div>
 
           <div style={{ backgroundColor: colors.white, borderRadius: radius.xxl, border: `1px solid ${colors.border}`, padding: '1.25rem', boxShadow: shadow.card }}>
@@ -246,9 +271,11 @@ function OrderDetailContent({ params }) {
               <CreditCard size={14} color={colors.muted} strokeWidth={2} />
               <p style={{ fontSize: '11px', fontWeight: 700, color: colors.muted, textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>Payment</p>
             </div>
-            <p style={{ fontSize: font.sm, color: colors.dark, margin: '0 0 6px', fontWeight: 600, textTransform: 'uppercase' }}>{order.paymentMethod}</p>
-            <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: radius.full, backgroundColor: order.paymentStatus === 'paid' ? '#DCFCE7' : '#FEF3C7', color: order.paymentStatus === 'paid' ? '#16A34A' : '#D97706' }}>
-              {order.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
+            <p style={{ fontSize: font.sm, color: colors.dark, margin: '0 0 6px', fontWeight: 600 }}>
+              {paymentLabels[order.paymentMethod] || order.paymentMethod}
+            </p>
+            <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: radius.full, backgroundColor: isPaid ? '#DCFCE7' : '#FEF3C7', color: isPaid ? '#16A34A' : '#D97706' }}>
+              {isPaid ? 'Paid' : isCod ? `Pay ₹${Math.round(order.total)} on delivery` : 'Payment pending'}
             </span>
           </div>
         </div>

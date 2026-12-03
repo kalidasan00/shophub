@@ -55,7 +55,8 @@ function SectionHeader({
   )
 }
 
-export default function HomeClient({ shops, dealProducts, topRatedProducts, stats, loadError }: Props) {
+// `stats` is still accepted from app/page.tsx but no longer shown in the hero.
+export default function HomeClient({ shops, dealProducts, topRatedProducts, loadError }: Props) {
   const addItem = useCartStore((state) => state.addItem)
   const dealsRef = useRef<HTMLDivElement>(null)
 
@@ -66,13 +67,6 @@ export default function HomeClient({ shops, dealProducts, topRatedProducts, stat
     if (!el) return
     el.scrollBy({ left: (dir === 'left' ? -1 : 1) * el.clientWidth * 0.8, behavior: 'smooth' })
   }
-
-  const statItems = [
-    { value: stats.productCount > 0 ? `${stats.productCount}+` : '—', label: 'Products' },
-    { value: stats.shopCount > 0 ? `${stats.shopCount}+` : '—', label: 'Shops' },
-    { value: '50K+', label: 'Customers' },
-    { value: '4.8★', label: 'Rating' },
-  ]
 
   return (
     <div style={{ fontFamily: font.family, backgroundColor: '#F8FAFF', minHeight: '100vh' }}>
@@ -100,57 +94,37 @@ export default function HomeClient({ shops, dealProducts, topRatedProducts, stat
           .sec-icon { width: 32px; height: 32px; }
         }
 
-        /* ── Hero ── */
+        /* ── Hero (minimal) ── */
         .hero {
-          background: var(--hs-hero);
-          padding: clamp(1.75rem, 5vw, 3.5rem) 0 clamp(2rem, 6vw, 4rem);
-          position: relative; overflow: hidden;
+          background: var(--hs-dark);
+          padding: clamp(2.5rem, 9vw, 5.5rem) 0 clamp(2.25rem, 8vw, 5rem);
         }
-        .hero-inner { display: grid; gap: 1.75rem; position: relative; }
-        @media (min-width: 1024px) {
-          .hero-inner { grid-template-columns: 1.2fr 1fr; align-items: center; gap: 4rem; }
-        }
+        .hero-inner { max-width: 680px; }
         .hero h1 {
-          font-size: clamp(1.75rem, 4.5vw, 3.1rem); font-weight: 800; color: #fff;
-          line-height: 1.12; letter-spacing: -0.025em; margin: 0 0 0.75rem;
+          font-size: clamp(2.1rem, 7.5vw, 4rem); font-weight: 800; color: #FFFFFF;
+          line-height: 1.04; letter-spacing: -0.035em; margin: 0 0 1rem;
+          text-wrap: balance;
         }
-        .hero h1 .hl { color: #FDBA74; }
         .hero p.sub {
-          font-size: clamp(0.9rem, 2vw, 1.05rem); color: rgba(255,255,255,0.85);
-          line-height: 1.6; margin: 0 0 1.5rem; max-width: 460px;
+          font-size: clamp(0.95rem, 2.2vw, 1.125rem); color: rgba(255,255,255,0.72);
+          line-height: 1.6; margin: 0 0 1.75rem; max-width: 440px;
         }
-        .hero-badge {
-          display: inline-flex; align-items: center; gap: 6px;
-          background: rgba(255,255,255,0.15); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-          border-radius: 999px; padding: 5px 12px; margin-bottom: 1rem;
-        }
-        .hero-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+        .hero-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
         .btn {
           display: inline-flex; align-items: center; justify-content: center; gap: 6px;
           min-height: 44px; padding: 0 22px; border-radius: 12px;
           font-weight: 700; font-size: 14px; text-decoration: none;
           transition: transform 0.15s, box-shadow 0.15s;
         }
-        .btn-accent { background: var(--hs-accent-btn); color: #fff; box-shadow: 0 4px 16px rgba(234,88,12,0.4); }
-        .btn-glass {
-          background: rgba(255,255,255,0.15); color: #fff; font-weight: 600;
-          -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-          border: 1px solid rgba(255,255,255,0.3);
+        .btn-accent { background: var(--hs-accent-btn); color: #fff; box-shadow: 0 4px 16px rgba(234,88,12,0.28); }
+        .hero-link {
+          display: inline-flex; align-items: center; min-height: 44px;
+          font-size: 14px; font-weight: 600; color: #FFFFFF;
+          text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px;
         }
-
-        .hero-stats {
-          display: grid; grid-template-columns: repeat(4, 1fr);
-          background: rgba(255,255,255,0.12); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-          border-radius: 16px; padding: 0.9rem 0.25rem; border: 1px solid rgba(255,255,255,0.2);
-        }
-        .hero-stat { text-align: center; padding: 0 4px; }
-        .hero-stat + .hero-stat { border-left: 1px solid rgba(255,255,255,0.15); }
-        .hero-stat .v { font-size: clamp(1rem, 2.5vw, 1.5rem); font-weight: 800; color: #fff; margin: 0; }
-        .hero-stat .l { font-size: 11px; color: rgba(255,255,255,0.75); margin: 2px 0 0; font-weight: 500; }
-        @media (min-width: 1024px) {
-          .hero-stats { padding: 1.5rem 0.75rem; border-radius: 20px; }
-          .hero-stat .l { font-size: 13px; }
-        }
+        .hero-link:hover { color: #FDBA74; }
+        .btn:focus-visible { outline: 2px solid var(--hs-primary); outline-offset: 3px; }
+        .hero .btn:focus-visible, .hero-link:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 3px; }
 
         /* ── Error ── */
         .err {
@@ -231,11 +205,7 @@ export default function HomeClient({ shops, dealProducts, topRatedProducts, stat
           .btn:hover { transform: translateY(-1px); }
         }
 
-        /* ── Entrance animation ── */
-        @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-        .fade-up { animation: fadeUp 0.5s ease both; }
         @media (prefers-reduced-motion: reduce) {
-          .fade-up { animation: none; }
           .cat-card, .btn { transition: none; }
           .deals-scroll { scroll-behavior: auto; }
         }
@@ -243,44 +213,21 @@ export default function HomeClient({ shops, dealProducts, topRatedProducts, stat
 
       {/* ── HERO ── */}
       <section className="hero">
-        <div style={{ position: 'absolute', top: '-40px', right: '-40px', width: '220px', height: '220px', borderRadius: '50%', background: 'rgba(255,255,255,0.08)', pointerEvents: 'none' }} />
-        <div style={{ position: 'absolute', bottom: '-60px', left: '-30px', width: '260px', height: '260px', borderRadius: '50%', background: 'rgba(249,115,22,0.12)', pointerEvents: 'none' }} />
-
         <div className="container">
-          <div className="hero-inner fade-up">
-            <div>
-              <div className="hero-badge">
-                <span style={{ width: '6px', height: '6px', background: colors.green, borderRadius: '50%', display: 'inline-block' }} />
-                <span style={{ fontSize: '12px', fontWeight: 700, color: '#fff', letterSpacing: '0.06em' }}>
-                  {stats.shopCount > 0 ? `${stats.shopCount}+ Shops Live` : 'Shops Now Live'}
-                </span>
-              </div>
+          <div className="hero-inner">
+            <h1>Every shop you need, in one place.</h1>
 
-              <h1>
-                Discover Shops, <span className="hl">Find Everything</span> You Need
-              </h1>
+            <p className="sub">
+              Browse local and online shops for fashion, electronics, food and more.
+            </p>
 
-              <p className="sub">
-                Hundreds of local and online shops — fashion, electronics, food and more, all in one place.
-              </p>
-
-              <div className="hero-btns">
-                <Link href="/shops" className="btn btn-accent">
-                  Explore Shops <ArrowRight size={15} strokeWidth={2.5} />
-                </Link>
-                <Link href="/seller" className="btn btn-glass">
-                  List Your Shop
-                </Link>
-              </div>
-            </div>
-
-            <div className="hero-stats">
-              {statItems.map((s) => (
-                <div key={s.label} className="hero-stat">
-                  <p className="v">{s.value}</p>
-                  <p className="l">{s.label}</p>
-                </div>
-              ))}
+            <div className="hero-btns">
+              <Link href="/shops" className="btn btn-accent">
+                Explore shops
+              </Link>
+              <Link href="/seller" className="hero-link">
+                List your shop
+              </Link>
             </div>
           </div>
         </div>
@@ -392,7 +339,7 @@ export default function HomeClient({ shops, dealProducts, topRatedProducts, stat
             <div className="cta-body">
               <p className="eyebrow">For Sellers</p>
               <h2>Own a Shop? List it Free.</h2>
-              <p className="sub">Reach thousands of customers. Setup takes less than 5 minutes.</p>
+              <p className="sub">Get your shop in front of new customers online.</p>
             </div>
             <Link href="/seller" className="btn btn-accent">
               Get Started Free <ArrowRight size={15} strokeWidth={2.5} />

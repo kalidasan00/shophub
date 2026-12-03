@@ -1,36 +1,74 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent, PointerEvent } from 'react'
 import Link from 'next/link'
+import { Plus, Minus, Check } from 'lucide-react'
 import Badge from './Badge'
 import StarRating from './StarRating'
 import { colors, shadow, transition, font } from '@/lib/styles'
 import useCartStore from '@/store/useCartStore'
 
-export default function ProductCard({ product, onAddToCart }) {
+type CardProduct = {
+  _id?: string
+  id?: string
+  name?: string
+  price?: number
+  originalPrice?: number
+  images?: (string | { url?: string })[]
+  icon?: string
+  tag?: string
+  rating?: number
+  reviews?: number
+  numReviews?: number
+  [key: string]: any
+}
+
+type ProductCardProps = {
+  product: CardProduct
+  onAddToCart?: (product: any) => void
+}
+
+const fmt = (n?: number) =>
+  typeof n === 'number' && !Number.isNaN(n) ? `₹${Math.round(n).toLocaleString('en-IN')}` : ''
+
+export default function ProductCard({ product, onAddToCart }: ProductCardProps) {
   const [hovered, setHovered] = useState(false)
   const [imgError, setImgError] = useState(false)
+  const [justAdded, setJustAdded] = useState(false)
+  const addedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Clear the "Added" timer if the card leaves the page
+  useEffect(() => () => {
+    if (addedTimer.current) clearTimeout(addedTimer.current)
+  }, [])
 
   const productId = product._id || product.id
+  const name = product.name || 'Product'
 
   // Derive qty from the cart store so the card always matches the real cart
   const cartItem = useCartStore((state) =>
-    state.items.find((i) => i.id === productId && !i.selectedSize && !i.selectedColor)
+    state.items.find((i: any) => i.id === productId && !i.selectedSize && !i.selectedColor)
   )
   const removeItem = useCartStore((state) => state.removeItem)
   const updateQuantity = useCartStore((state) => state.updateQuantity)
-  const qty = cartItem?.quantity ?? 0
+  const qty: number = cartItem?.quantity ?? 0
 
   // Images may be URL strings or { url, public_id } objects
   const rawImage = product.images?.[0]
   const mainImage = typeof rawImage === 'string' ? rawImage : rawImage?.url
 
-  const handleIncrement = (e) => {
+  const handleIncrement = (e: MouseEvent) => {
     e.preventDefault()
     onAddToCart?.(product)
+
+    // Show a short "Added to cart" confirmation on the image
+    setJustAdded(true)
+    if (addedTimer.current) clearTimeout(addedTimer.current)
+    addedTimer.current = setTimeout(() => setJustAdded(false), 1400)
   }
 
-  const handleDecrement = (e) => {
+  const handleDecrement = (e: MouseEvent) => {
     e.preventDefault()
     if (qty <= 1) {
       removeItem(productId, undefined, undefined)
@@ -39,15 +77,23 @@ export default function ProductCard({ product, onAddToCart }) {
     }
   }
 
-  const hasOffer = product.originalPrice && product.originalPrice > product.price
+  const price = product.price
+  const hasOffer =
+    typeof product.originalPrice === 'number' &&
+    typeof price === 'number' &&
+    product.originalPrice > price
   const discount = hasOffer
-    ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+    ? Math.round(((product.originalPrice! - price!) / product.originalPrice!) * 100)
     : null
 
-  const fmt = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
+  // The discount pill already says "on sale", so a "Sale" tag would repeat it
+  const showTag = Boolean(product.tag) && !(discount && product.tag === 'Sale')
+
+  const reviewCount = product.reviews ?? product.numReviews ?? 0
+  const showRating = (product.rating ?? 0) > 0 && reviewCount > 0
 
   // Hover effects only for a real mouse, not for taps on touch screens
-  const onEnter = (e) => { if (e.pointerType === 'mouse') setHovered(true) }
+  const onEnter = (e: PointerEvent) => { if (e.pointerType === 'mouse') setHovered(true) }
   const onLeave = () => setHovered(false)
 
   return (
@@ -71,7 +117,7 @@ export default function ProductCard({ product, onAddToCart }) {
       {/* IMAGE */}
       <Link
         href={`/products/${productId}`}
-        aria-label={product.name}
+        aria-label={name}
         style={{ textDecoration: 'none', display: 'block', position: 'relative' }}
       >
         <div style={{
@@ -83,7 +129,7 @@ export default function ProductCard({ product, onAddToCart }) {
           {mainImage && !imgError ? (
             <img
               src={mainImage}
-              alt={product.name}
+              alt={name}
               loading="lazy"
               decoding="async"
               onError={() => setImgError(true)}
@@ -113,7 +159,7 @@ export default function ProductCard({ product, onAddToCart }) {
           )}
 
           {/* discount pill */}
-          {discount && (
+          {discount ? (
             <span style={{
               position: 'absolute', top: '8px', left: '8px',
               backgroundColor: colors.red, color: '#fff',
@@ -123,16 +169,52 @@ export default function ProductCard({ product, onAddToCart }) {
             }}>
               -{discount}%
             </span>
-          )}
+          ) : null}
 
-          {/* tag badge */}
-          {product.tag && (
+          {/* "Added to cart" confirmation, shown briefly after each add */}
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: '10px',
+              transform: justAdded ? 'translate(-50%, 0)' : 'translate(-50%, 8px)',
+              opacity: justAdded ? 1 : 0,
+              transition: 'opacity 0.2s ease, transform 0.2s ease',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              backgroundColor: 'rgba(15, 23, 42, 0.88)',
+              color: '#fff',
+              fontSize: '11.5px',
+              fontWeight: 600,
+              fontFamily: font.family,
+              padding: '5px 10px',
+              borderRadius: '999px',
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+            }}
+          >
+            <Check size={13} strokeWidth={3} />
+            Added to cart
+          </span>
+
+          {/* tag badge (hidden when it would just repeat the discount) */}
+          {showTag && (
             <span style={{ position: 'absolute', top: '8px', right: '8px' }}>
               <Badge label={product.tag} variant="primary" />
             </span>
           )}
         </div>
       </Link>
+
+      {/* Announces the add for screen-reader users */}
+      <span
+        aria-live="polite"
+        style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
+      >
+        {justAdded ? `${name} added to cart` : ''}
+      </span>
 
       {/* INFO */}
       <div style={{
@@ -157,11 +239,14 @@ export default function ProductCard({ product, onAddToCart }) {
             WebkitBoxOrient: 'vertical',
             overflow: 'hidden',
           }}>
-            {product.name}
+            {name}
           </p>
         </Link>
 
-        <StarRating rating={product.rating} reviews={product.reviews || product.numReviews} />
+        {/* Only show stars when there are real reviews; keep the row height so cards align */}
+        <div style={{ minHeight: '18px' }}>
+          {showRating && <StarRating rating={product.rating} reviews={reviewCount} />}
+        </div>
 
         {/* Price + cart. Price on the left (old price underneath), action on the right */}
         <div style={{
@@ -181,7 +266,7 @@ export default function ProductCard({ product, onAddToCart }) {
               lineHeight: 1.2,
               whiteSpace: 'nowrap',
             }}>
-              {fmt(product.price)}
+              {fmt(price)}
             </span>
             {hasOffer && (
               <span style={{
@@ -198,75 +283,77 @@ export default function ProductCard({ product, onAddToCart }) {
           </div>
 
           {/* Action slot: fixed height so swapping button <-> stepper never shifts the card */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0, height: '34px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0, height: '38px' }}>
             {qty === 0 ? (
               <button
                 type="button"
                 onClick={handleIncrement}
-                aria-label={`Add ${product.name} to cart`}
+                aria-label={`Add ${name} to cart`}
                 style={{
                   backgroundColor: colors.accentDark,
                   color: '#fff',
                   border: 'none',
                   borderRadius: '50%',
-                  width: '34px',
-                  height: '34px',
+                  width: '38px',
+                  height: '38px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: '20px',
-                  fontWeight: 700,
-                  lineHeight: 1,
                   cursor: 'pointer',
                   transition: transition.base,
                   boxShadow: '0 2px 8px rgba(234,88,12,0.35)',
+                  padding: 0,
                 }}
               >
-                +
+                <Plus size={20} strokeWidth={2.75} />
               </button>
             ) : (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '2px',
-                backgroundColor: colors.accentLight,
-                border: `1px solid ${colors.accent}`,
-                borderRadius: '999px',
-                padding: '2px',
-                height: '34px',
-                boxSizing: 'border-box',
-              }}>
+              <div
+                role="group"
+                aria-label={`${name} quantity`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '2px',
+                  backgroundColor: colors.accentLight,
+                  border: `1px solid ${colors.accent}`,
+                  borderRadius: '999px',
+                  padding: '2px',
+                  height: '38px',
+                  boxSizing: 'border-box',
+                }}
+              >
                 <button
                   type="button"
                   onClick={handleDecrement}
-                  aria-label="Decrease quantity"
+                  aria-label={qty <= 1 ? `Remove ${name} from cart` : 'Decrease quantity'}
                   style={{
                     backgroundColor: 'transparent',
                     color: colors.accentDark,
                     border: 'none',
-                    width: '28px',
-                    height: '28px',
+                    width: '32px',
+                    height: '32px',
                     borderRadius: '50%',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '18px',
-                    fontWeight: 700,
-                    lineHeight: 1,
                     cursor: 'pointer',
                     padding: 0,
                   }}
                 >
-                  −
+                  <Minus size={16} strokeWidth={2.75} />
                 </button>
-                <span style={{
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  color: colors.accentDark,
-                  minWidth: '16px',
-                  textAlign: 'center',
-                  fontFamily: font.family,
-                }}>
+                <span
+                  aria-live="polite"
+                  style={{
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    color: colors.accentDark,
+                    minWidth: '16px',
+                    textAlign: 'center',
+                    fontFamily: font.family,
+                  }}
+                >
                   {qty}
                 </span>
                 <button
@@ -277,20 +364,17 @@ export default function ProductCard({ product, onAddToCart }) {
                     backgroundColor: colors.accentDark,
                     color: '#fff',
                     border: 'none',
-                    width: '28px',
-                    height: '28px',
+                    width: '32px',
+                    height: '32px',
                     borderRadius: '50%',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '16px',
-                    fontWeight: 700,
-                    lineHeight: 1,
                     cursor: 'pointer',
                     padding: 0,
                   }}
                 >
-                  +
+                  <Plus size={16} strokeWidth={2.75} />
                 </button>
               </div>
             )}
