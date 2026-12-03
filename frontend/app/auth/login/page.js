@@ -3,7 +3,14 @@
 import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { Mail, ChevronLeft, Eye, EyeOff } from 'lucide-react'
 import useAuthStore from '@/store/useAuthStore'
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton'
+import { colors, font } from '@/lib/styles'
+
+// Only allow redirects to pages on this site (blocks ?redirect=https://other-site.com)
+const safeRedirect = (value) =>
+  value && value.startsWith('/') && !value.startsWith('//') ? value : '/'
 
 export default function LoginPage() {
   return (
@@ -14,21 +21,29 @@ export default function LoginPage() {
 }
 
 function LoginForm() {
+  const [step, setStep] = useState('choose') // 'choose' | 'email'
   const [form, setForm] = useState({ email: '', password: '' })
   const [showPassword, setShowPassword] = useState(false)
   const [formError, setFormError] = useState('')
   const { login, loading, error, clearError, user } = useAuthStore()
   const router = useRouter()
   const searchParams = useSearchParams()
-  // Fix: AccountPage (and any other protected page) redirects here with
-  // ?redirect=/wherever-they-were-trying-to-go, but this page previously
-  // ignored that param and always sent the user to '/' after login —
-  // losing their original destination.
-  const redirectTo = searchParams.get('redirect') || '/'
+  const redirectTo = safeRedirect(searchParams.get('redirect'))
+
+  // Keep the redirect when moving to the sign-up page
+  const registerHref = redirectTo !== '/'
+    ? `/auth/register?redirect=${encodeURIComponent(redirectTo)}`
+    : '/auth/register'
 
   useEffect(() => {
     if (user) router.push(redirectTo)
   }, [user])
+
+  const goTo = (next) => {
+    clearError()
+    setFormError('')
+    setStep(next)
+  }
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value })
@@ -38,110 +53,192 @@ function LoginForm() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    // Fix: previously silently did nothing if a field was empty — the
-    // user would click "Sign In" and see no feedback at all.
     if (!form.email || !form.password) {
-      setFormError('Please enter both email and password')
+      setFormError('Enter your email and password to sign in.')
       return
     }
     const result = await login(form.email, form.password)
     if (result.success) router.push(redirectTo)
   }
 
+  const message = error || formError
+
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#F9FAFB', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', fontFamily: 'Inter, sans-serif' }}>
-      <div style={{ width: '100%', maxWidth: '440px' }}>
+    <div className="auth-page">
+      <style>{`
+        .auth-page {
+          display: flex; justify-content: center;
+          padding: clamp(3rem, 16vh, 7rem) 1.25rem 3rem;
+          background: #FFFFFF;
+          font-family: ${font.family};
+        }
+        .auth-wrap { width: 100%; max-width: 360px; }
 
-        {/* Logo */}
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <Link href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}>
-            <div style={{ width: '36px', height: '36px', backgroundColor: '#6366F1', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <span style={{ color: 'white', fontWeight: '700', fontSize: '16px' }}>S</span>
+        /* Visually hidden, still read by screen readers */
+        .sr-only {
+          position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+          overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+        }
+
+        .auth-stack { display: flex; flex-direction: column; gap: 12px; }
+
+        /* Matches the look of Google's own button so the two read as a pair */
+        .auth-option {
+          width: 100%; height: 44px; border-radius: 999px;
+          border: 1px solid #DADCE0; background: #fff; color: #1F1F1F;
+          display: flex; align-items: center; justify-content: center; gap: 10px;
+          font-size: 14px; font-weight: 500; font-family: inherit;
+          cursor: pointer; text-decoration: none;
+          transition: background-color 0.15s, border-color 0.15s;
+        }
+        .auth-option:hover { background: #F8FAFC; border-color: #C4C7CC; }
+
+        .auth-divider {
+          display: flex; align-items: center; gap: 12px;
+          margin: 1.75rem 0 1rem; color: #64748B; font-size: 13px;
+        }
+        .auth-divider::before, .auth-divider::after {
+          content: ''; flex: 1; height: 1px; background: #E2E8F0;
+        }
+
+        .auth-create {
+          width: 100%; height: 44px; border-radius: 999px;
+          background: #0F172A; color: #fff;
+          display: flex; align-items: center; justify-content: center;
+          font-size: 14px; font-weight: 600; text-decoration: none;
+          transition: opacity 0.15s;
+        }
+        .auth-create:hover { opacity: 0.9; }
+
+        .auth-back {
+          display: inline-flex; align-items: center; gap: 4px;
+          background: none; border: none; padding: 0; margin: 0 0 1.25rem;
+          color: #475569; font-size: 13.5px; font-weight: 500; font-family: inherit;
+          cursor: pointer; min-height: 32px;
+        }
+        .auth-back:hover { color: #0F172A; }
+
+        .auth-label { display: block; font-size: 13px; font-weight: 600; color: #0F172A; margin-bottom: 6px; }
+        .auth-input {
+          width: 100%; height: 46px; box-sizing: border-box;
+          border: 1px solid #CBD5E1; border-radius: 12px;
+          padding: 0 14px; font-size: 16px; font-family: inherit; color: #0F172A;
+          background: #fff; outline: none;
+          transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .auth-input:focus { border-color: ${colors.primary}; box-shadow: 0 0 0 3px ${colors.primary}22; }
+
+        .auth-submit {
+          width: 100%; height: 46px; border: none; border-radius: 999px;
+          background: #0F172A; color: #fff;
+          font-size: 15px; font-weight: 600; font-family: inherit;
+          cursor: pointer; margin-top: 4px;
+        }
+        .auth-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        .auth-error {
+          background: #FEF2F2; border: 1px solid #FECACA; border-radius: 12px;
+          padding: 10px 14px; font-size: 13px; color: #B91C1C; margin-bottom: 1rem;
+        }
+
+        .auth-link { color: ${colors.primary}; font-weight: 600; text-decoration: none; }
+        .auth-link:hover { text-decoration: underline; }
+
+        .auth-option:focus-visible, .auth-create:focus-visible, .auth-submit:focus-visible,
+        .auth-back:focus-visible, .auth-link:focus-visible {
+          outline: 2px solid ${colors.primary}; outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .auth-option, .auth-create, .auth-input { transition: none; }
+        }
+      `}</style>
+
+      <div className="auth-wrap">
+        {step === 'choose' ? (
+          <>
+            <h1 className="sr-only">Sign in to Everlay</h1>
+
+            <div className="auth-stack">
+              <GoogleSignInButton text="continue_with" onSuccess={() => router.push(redirectTo)} />
+
+              <button type="button" className="auth-option" onClick={() => goTo('email')}>
+                <Mail size={18} strokeWidth={1.75} />
+                Continue with email
+              </button>
             </div>
-            <span style={{ fontSize: '20px', fontWeight: '600', color: '#111111' }}>
-              Shop<span style={{ color: '#6366F1' }}>Hub</span>
-            </span>
-          </Link>
-        </div>
 
-        {/* Card */}
-        <div style={{ backgroundColor: 'white', borderRadius: '20px', border: '1px solid #E5E7EB', padding: '2rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-          <h1 style={{ fontSize: '22px', fontWeight: '700', color: '#111111', marginBottom: '6px' }}>Welcome back</h1>
-          <p style={{ fontSize: '14px', color: '#6B7280', marginBottom: '1.75rem' }}>Sign in to your ShopHub account</p>
+            <div className="auth-divider">New to Everlay?</div>
 
-          {(error || formError) && (
-            <div style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', padding: '10px 14px', marginBottom: '1rem', fontSize: '13px', color: '#EF4444' }}>
-              {error || formError}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#111111', marginBottom: '6px' }}>Email address</label>
-              <input
-                type="email"
-                name="email"
-                autoComplete="email"
-                value={form.email}
-                onChange={handleChange}
-                placeholder="you@example.com"
-                style={{ width: '100%', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '11px 14px', fontSize: '14px', fontFamily: 'Inter, sans-serif', outline: 'none', color: '#111111', backgroundColor: 'white', boxSizing: 'border-box' }}
-                onFocus={(e) => e.target.style.borderColor = '#6366F1'}
-                onBlur={(e) => e.target.style.borderColor = '#E5E7EB'}
-              />
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label style={{ fontSize: '13px', fontWeight: '500', color: '#111111' }}>Password</label>
-                <Link href="/auth/forgot" style={{ fontSize: '12px', color: '#6366F1', textDecoration: 'none' }}>Forgot password?</Link>
-              </div>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  name="password"
-                  autoComplete="current-password"
-                  value={form.password}
-                  onChange={handleChange}
-                  placeholder="Enter your password"
-                  style={{ width: '100%', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '11px 42px 11px 14px', fontSize: '14px', fontFamily: 'Inter, sans-serif', outline: 'none', color: '#111111', backgroundColor: 'white', boxSizing: 'border-box' }}
-                  onFocus={(e) => e.target.style.borderColor = '#6366F1'}
-                  onBlur={(e) => e.target.style.borderColor = '#E5E7EB'}
-                />
-                <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#6B7280', display: 'flex', alignItems: 'center' }}>
-                  <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    {showPassword
-                      ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-                      : <><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></>
-                    }
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              style={{ width: '100%', backgroundColor: loading ? '#A5B4FC' : '#6366F1', color: 'white', border: 'none', borderRadius: '10px', padding: '12px', fontSize: '15px', fontWeight: '600', fontFamily: 'Inter, sans-serif', cursor: loading ? 'not-allowed' : 'pointer', marginTop: '4px' }}
-            >
-              {loading ? 'Signing in...' : 'Sign In'}
+            <Link href={registerHref} className="auth-create">
+              Create new account
+            </Link>
+          </>
+        ) : (
+          <>
+            <button type="button" className="auth-back" onClick={() => goTo('choose')}>
+              <ChevronLeft size={16} strokeWidth={2} /> All sign-in options
             </button>
-          </form>
 
-          {/* Fix: this block used to show real, working admin/customer
-              credentials to every visitor on the public login page —
-              anyone could log in as admin just by reading this page.
-              Removed entirely. If you want a demo-mode hint for a staging
-              environment, gate it behind an env check, e.g.:
-              {process.env.NEXT_PUBLIC_SHOW_DEMO_CREDS === 'true' && (...)}
-              and make sure that variable is never set to 'true' in production. */}
+            <h1 className="sr-only">Sign in with email</h1>
 
-          <p style={{ textAlign: 'center', fontSize: '13px', color: '#6B7280', marginTop: '1.5rem' }}>
-            Don't have an account?{' '}
-            <Link href="/auth/register" style={{ color: '#6366F1', fontWeight: '600', textDecoration: 'none' }}>Sign up free</Link>
-          </p>
-        </div>
+            {message && <div className="auth-error" role="alert">{message}</div>}
+
+            <form onSubmit={handleSubmit} className="auth-stack" style={{ gap: '1rem' }} noValidate>
+              <div>
+                <label htmlFor="login-email" className="auth-label">Email address</label>
+                <input
+                  id="login-email"
+                  className="auth-input"
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  autoFocus
+                  value={form.email}
+                  onChange={handleChange}
+                  placeholder="you@example.com"
+                />
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <label htmlFor="login-password" className="auth-label">Password</label>
+                  {/* TODO: /auth/forgot needs a backend password-reset route before it can work */}
+                  <Link href="/auth/forgot" className="auth-link" style={{ fontSize: '12.5px' }}>Forgot password?</Link>
+                </div>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    id="login-password"
+                    className="auth-input"
+                    style={{ paddingRight: '46px' }}
+                    type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    autoComplete="current-password"
+                    value={form.password}
+                    onChange={handleChange}
+                    placeholder="Your password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    style={{ position: 'absolute', right: '4px', top: '50%', transform: 'translateY(-50%)', width: '38px', height: '38px', background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" className="auth-submit" disabled={loading}>
+                {loading ? 'Signing in…' : 'Sign in'}
+              </button>
+            </form>
+
+            <p style={{ textAlign: 'center', fontSize: '13.5px', color: '#475569', marginTop: '1.5rem' }}>
+              New to Everlay? <Link href={registerHref} className="auth-link">Create new account</Link>
+            </p>
+          </>
+        )}
       </div>
     </div>
   )

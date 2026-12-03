@@ -1,20 +1,42 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Eye, EyeOff, Check } from 'lucide-react'
 import useAuthStore from '@/store/useAuthStore'
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton'
+import { colors, font } from '@/lib/styles'
+
+// Only allow redirects to pages on this site
+const safeRedirect = (value) =>
+  value && value.startsWith('/') && !value.startsWith('//') ? value : '/'
 
 export default function RegisterPage() {
-  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
+  return (
+    <Suspense fallback={null}>
+      <RegisterForm />
+    </Suspense>
+  )
+}
+
+function RegisterForm() {
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [showPassword, setShowPassword] = useState(false)
-  const [agree, setAgree] = useState(false)
   const [formError, setFormError] = useState('')
   const { register, loading, error, clearError, user } = useAuthStore()
   const router = useRouter()
+  const searchParams = useSearchParams()
+
+  // Fix: sign-up always went to the home page, so a shopper who signed up
+  // from checkout lost their place. It now returns them to where they were.
+  const redirectTo = safeRedirect(searchParams.get('redirect'))
+  const loginHref = redirectTo !== '/'
+    ? `/auth/login?redirect=${encodeURIComponent(redirectTo)}`
+    : '/auth/login'
 
   useEffect(() => {
-    if (user) router.push('/')
+    if (user) router.push(redirectTo)
   }, [user])
 
   const handleChange = (e) => {
@@ -23,151 +45,166 @@ export default function RegisterPage() {
     setFormError('')
   }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    // Fix: all four of these used to silently `return` with zero
-    // feedback — the user would click "Create Account" and nothing
-    // would visibly happen, no indication of what was wrong.
-    if (!form.name || !form.email || !form.password || !form.confirm) {
-      setFormError('Please fill in all fields')
-      return
-    }
-    if (form.password !== form.confirm) {
-      setFormError('Passwords do not match')
-      return
-    }
-    if (form.password.length < 6) {
-      setFormError('Password must be at least 6 characters')
-      return
-    }
-    if (!agree) {
-      setFormError('Please agree to the Terms and Privacy Policy to continue')
-      return
-    }
-    const result = await register(form.name, form.email, form.password)
-    if (result.success) router.push('/')
-  }
-
-  const inputStyle = {
-    width: '100%', border: '1px solid #E5E7EB', borderRadius: '10px',
-    padding: '11px 14px', fontSize: '14px', fontFamily: 'Inter, sans-serif',
-    outline: 'none', color: '#111111', backgroundColor: 'white', boxSizing: 'border-box',
-  }
-
-  // Fix: previously judged "strong" purely on length (e.g. "aaaaaaaa"
-  // showed a green "✓ Strong password"). Now also checks for a mix of
-  // letters and numbers, which is a more honest (if still basic) signal.
   const hasLetter = /[a-zA-Z]/.test(form.password)
   const hasNumber = /[0-9]/.test(form.password)
   const isStrong = form.password.length >= 8 && hasLetter && hasNumber
 
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (!form.name.trim() || !form.email.trim() || !form.password) {
+      setFormError('Enter your name, email and a password to create your account.')
+      return
+    }
+    if (form.password.length < 6) {
+      setFormError('Your password needs at least 6 characters.')
+      return
+    }
+    const result = await register(form.name.trim(), form.email.trim(), form.password)
+    if (result.success) router.push(redirectTo)
+  }
+
+  const message = error || formError
+
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#F9FAFB', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', fontFamily: 'Inter, sans-serif' }}>
-      <div style={{ width: '100%', maxWidth: '440px', paddingTop: '2rem', paddingBottom: '2rem' }}>
+    <div className="auth-page">
+      <style>{`
+        .auth-page {
+          display: flex; justify-content: center;
+          padding: clamp(2.5rem, 10vh, 5rem) 1.25rem 3rem;
+          background: #FFFFFF;
+          font-family: ${font.family};
+        }
+        .auth-wrap { width: 100%; max-width: 360px; }
 
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <Link href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}>
-            <div style={{ width: '36px', height: '36px', backgroundColor: '#6366F1', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <span style={{ color: 'white', fontWeight: '700', fontSize: '16px' }}>S</span>
+        .sr-only {
+          position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+          overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+        }
+
+        .auth-stack { display: flex; flex-direction: column; gap: 1rem; }
+
+        .auth-divider {
+          display: flex; align-items: center; gap: 12px;
+          margin: 1.5rem 0; color: #64748B; font-size: 13px;
+        }
+        .auth-divider::before, .auth-divider::after {
+          content: ''; flex: 1; height: 1px; background: #E2E8F0;
+        }
+
+        .auth-label { display: block; font-size: 13px; font-weight: 600; color: #0F172A; margin-bottom: 6px; }
+        .auth-input {
+          width: 100%; height: 46px; box-sizing: border-box;
+          border: 1px solid #CBD5E1; border-radius: 12px;
+          padding: 0 14px; font-size: 16px; font-family: inherit; color: #0F172A;
+          background: #fff; outline: none;
+          transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .auth-input:focus { border-color: ${colors.primary}; box-shadow: 0 0 0 3px ${colors.primary}22; }
+
+        .auth-hint { font-size: 12px; margin: 6px 0 0; display: flex; align-items: center; gap: 4px; }
+
+        .auth-submit {
+          width: 100%; height: 46px; border: none; border-radius: 999px;
+          background: #0F172A; color: #fff;
+          font-size: 15px; font-weight: 600; font-family: inherit;
+          cursor: pointer; margin-top: 4px;
+        }
+        .auth-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        .auth-error {
+          background: #FEF2F2; border: 1px solid #FECACA; border-radius: 12px;
+          padding: 10px 14px; font-size: 13px; color: #B91C1C; margin-bottom: 1rem;
+        }
+
+        .auth-terms { font-size: 12px; color: #64748B; line-height: 1.5; text-align: center; margin: 1rem 0 0; }
+
+        .auth-link { color: ${colors.primary}; font-weight: 600; text-decoration: none; }
+        .auth-link:hover { text-decoration: underline; }
+
+        .auth-submit:focus-visible, .auth-link:focus-visible {
+          outline: 2px solid ${colors.primary}; outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .auth-input { transition: none; }
+        }
+      `}</style>
+
+      <div className="auth-wrap">
+        <h1 className="sr-only">Create your Everlay account</h1>
+
+        <GoogleSignInButton text="signup_with" onSuccess={() => router.push(redirectTo)} />
+
+        <div className="auth-divider">or sign up with email</div>
+
+        {message && <div className="auth-error" role="alert">{message}</div>}
+
+        <form onSubmit={handleSubmit} className="auth-stack" noValidate>
+          <div>
+            <label htmlFor="reg-name" className="auth-label">Full name</label>
+            <input
+              id="reg-name" className="auth-input"
+              type="text" name="name" autoComplete="name"
+              value={form.name} onChange={handleChange}
+              placeholder="Your name"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="reg-email" className="auth-label">Email address</label>
+            <input
+              id="reg-email" className="auth-input"
+              type="email" name="email" autoComplete="email" inputMode="email"
+              value={form.email} onChange={handleChange}
+              placeholder="you@example.com"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="reg-password" className="auth-label">Password</label>
+            <div style={{ position: 'relative' }}>
+              <input
+                id="reg-password" className="auth-input"
+                style={{ paddingRight: '46px' }}
+                type={showPassword ? 'text' : 'password'}
+                name="password" autoComplete="new-password"
+                value={form.password} onChange={handleChange}
+                placeholder="At least 8 characters"
+                aria-describedby="reg-password-hint"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                style={{ position: 'absolute', right: '4px', top: '50%', transform: 'translateY(-50%)', width: '38px', height: '38px', background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </div>
-            <span style={{ fontSize: '20px', fontWeight: '600', color: '#111111' }}>
-              Shop<span style={{ color: '#6366F1' }}>Hub</span>
-            </span>
-          </Link>
-        </div>
-
-        <div style={{ backgroundColor: 'white', borderRadius: '20px', border: '1px solid #E5E7EB', padding: '2rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-          <h1 style={{ fontSize: '22px', fontWeight: '700', color: '#111111', marginBottom: '6px' }}>Create account</h1>
-          <p style={{ fontSize: '14px', color: '#6B7280', marginBottom: '1.75rem' }}>Join ShopHub and start exploring</p>
-
-          {(error || formError) && (
-            <div style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', padding: '10px 14px', marginBottom: '1rem', fontSize: '13px', color: '#EF4444' }}>
-              {error || formError}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#111111', marginBottom: '6px' }}>Full Name</label>
-              <input type="text" name="name" autoComplete="name" value={form.name} onChange={handleChange} placeholder="John Doe"
-                style={inputStyle}
-                onFocus={(e) => e.target.style.borderColor = '#6366F1'}
-                onBlur={(e) => e.target.style.borderColor = '#E5E7EB'} />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#111111', marginBottom: '6px' }}>Email address</label>
-              <input type="email" name="email" autoComplete="email" value={form.email} onChange={handleChange} placeholder="you@example.com"
-                style={inputStyle}
-                onFocus={(e) => e.target.style.borderColor = '#6366F1'}
-                onBlur={(e) => e.target.style.borderColor = '#E5E7EB'} />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#111111', marginBottom: '6px' }}>Password</label>
-              <div style={{ position: 'relative' }}>
-                <input type={showPassword ? 'text' : 'password'} name="password" autoComplete="new-password" value={form.password} onChange={handleChange} placeholder="Min 6 characters"
-                  style={{ ...inputStyle, paddingRight: '42px' }}
-                  onFocus={(e) => e.target.style.borderColor = '#6366F1'}
-                  onBlur={(e) => e.target.style.borderColor = '#E5E7EB'} />
-                <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#6B7280', display: 'flex', alignItems: 'center' }}>
-                  <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                  </svg>
-                </button>
-              </div>
-              {form.password && (
-                <div style={{ marginTop: '8px' }}>
-                  <div style={{ display: 'flex', gap: '4px', marginBottom: '4px' }}>
-                    {[1,2,3,4].map((i) => (
-                      <div key={i} style={{ flex: 1, height: '3px', borderRadius: '99px', backgroundColor: form.password.length >= i * 2 ? (isStrong ? '#22C55E' : '#F59E0B') : '#E5E7EB', transition: 'background-color 0.3s' }} />
-                    ))}
-                  </div>
-                  <p style={{ fontSize: '11px', color: isStrong ? '#22C55E' : '#F59E0B' }}>
-                    {isStrong ? '✓ Strong password' : 'Use 8+ characters with letters and numbers'}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#111111', marginBottom: '6px' }}>Confirm Password</label>
-              <input type="password" name="confirm" autoComplete="new-password" value={form.confirm} onChange={handleChange} placeholder="Repeat your password"
-                style={{ ...inputStyle, borderColor: form.confirm && form.confirm !== form.password ? '#EF4444' : '#E5E7EB' }}
-                onFocus={(e) => e.target.style.borderColor = '#6366F1'}
-                onBlur={(e) => e.target.style.borderColor = form.confirm && form.confirm !== form.password ? '#EF4444' : '#E5E7EB'} />
-              {form.confirm && form.confirm !== form.password && (
-                <p style={{ fontSize: '11px', color: '#EF4444', marginTop: '4px' }}>Passwords do not match</p>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-              <input type="checkbox" id="agree" checked={agree} onChange={(e) => { setAgree(e.target.checked); setFormError('') }}
-                style={{ width: '16px', height: '16px', accentColor: '#6366F1', cursor: 'pointer', marginTop: '2px', flexShrink: 0 }} />
-              <label htmlFor="agree" style={{ fontSize: '13px', color: '#6B7280', cursor: 'pointer', lineHeight: '1.5' }}>
-                I agree to the{' '}
-                <Link href="/terms" style={{ color: '#6366F1', textDecoration: 'none' }}>Terms</Link>
-                {' '}and{' '}
-                <Link href="/privacy" style={{ color: '#6366F1', textDecoration: 'none' }}>Privacy Policy</Link>
-              </label>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              style={{ width: '100%', backgroundColor: loading ? '#A5B4FC' : '#6366F1', color: 'white', border: 'none', borderRadius: '10px', padding: '12px', fontSize: '15px', fontWeight: '600', fontFamily: 'Inter, sans-serif', cursor: loading ? 'not-allowed' : 'pointer', marginTop: '4px' }}
+            <p
+              id="reg-password-hint"
+              className="auth-hint"
+              style={{ color: !form.password ? '#64748B' : isStrong ? '#15803D' : '#B45309' }}
             >
-              {loading ? 'Creating account...' : 'Create Account'}
-            </button>
-          </form>
+              {isStrong && <Check size={13} strokeWidth={3} />}
+              {isStrong ? 'Strong password' : 'Use 8+ characters with letters and numbers'}
+            </p>
+          </div>
 
-          <p style={{ textAlign: 'center', fontSize: '13px', color: '#6B7280', marginTop: '1.5rem' }}>
-            Already have an account?{' '}
-            <Link href="/auth/login" style={{ color: '#6366F1', fontWeight: '600', textDecoration: 'none' }}>Sign in</Link>
-          </p>
-        </div>
+          <button type="submit" className="auth-submit" disabled={loading}>
+            {loading ? 'Creating account…' : 'Create account'}
+          </button>
+        </form>
+
+        {/* TODO: /terms and /privacy pages must exist before launch (Google also requires a privacy policy link) */}
+        <p className="auth-terms">
+          By creating an account, you agree to our{' '}
+          <Link href="/terms" className="auth-link" style={{ fontWeight: 500 }}>Terms</Link> and{' '}
+          <Link href="/privacy" className="auth-link" style={{ fontWeight: 500 }}>Privacy Policy</Link>.
+        </p>
+
+        <p style={{ textAlign: 'center', fontSize: '13.5px', color: '#475569', marginTop: '1.5rem' }}>
+          Already have an account? <Link href={loginHref} className="auth-link">Sign in</Link>
+        </p>
       </div>
     </div>
   )

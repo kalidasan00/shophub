@@ -1,5 +1,9 @@
+const mongoose = require('mongoose')
 const Product = require('../models/Product')
 const Shop = require('../models/Shop')
+const Order = require('../models/Order')
+
+const isValidId = (id) => mongoose.Types.ObjectId.isValid(id)
 
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next)
 
@@ -24,6 +28,28 @@ function pickEditableFields(body) {
   return out
 }
 
+// Fix: price and stock were never checked here. A negative price, a
+// "sale" price higher than the original, or negative/decimal stock could
+// be saved. Returns an error message, or null when the values are fine.
+function validateProductNumbers(fields) {
+  if (fields.price !== undefined) {
+    const price = Number(fields.price)
+    if (!Number.isFinite(price) || price < 0) return 'Price must be 0 or more'
+    fields.price = price
+  }
+  if (fields.originalPrice !== undefined && fields.originalPrice !== null && fields.originalPrice !== '') {
+    const original = Number(fields.originalPrice)
+    if (!Number.isFinite(original) || original < 0) return 'Original price must be 0 or more'
+    fields.originalPrice = original
+  }
+  if (fields.stock !== undefined) {
+    const stock = Number(fields.stock)
+    if (!Number.isInteger(stock) || stock < 0) return 'Stock must be a whole number, 0 or more'
+    fields.stock = stock
+  }
+  return null
+}
+
 // Fix: `search` was interpolated directly into a $regex. An unbalanced
 // pattern (e.g. "product(") threw a regex syntax error and crashed the
 // request; a pathological pattern could also make MongoDB spend
@@ -34,11 +60,18 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // @route   GET /api/products
 exports.getProducts = asyncHandler(async (req, res) => {
-  const { shop, category, search, tag, sort, page = 1 } = req.query
+  const { shop, category, search, tag, sort } = req.query
 
   // Fix: limit was passed straight to .limit() uncapped — a request like
   // ?limit=999999 forced the DB to return the entire collection.
-  const limit = Math.min(Number(req.query.limit) || 12, 100)
+  const limit = Math.min(Math.max(1, parseInt(req.query.limit, 10) || 12), 100)
+  // Fix: ?page=-1 or ?page=abc made the database query fail with a 500
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1)
+
+  // Fix: an invalid shop ID crashed the request instead of returning "nothing found"
+  if (shop && !isValidId(shop)) {
+    return res.status(200).json({ success: true, total: 0, page, pages: 0, products: [] })
+  }
 
   const query = { isActive: true }
 
@@ -47,7 +80,7 @@ exports.getProducts = asyncHandler(async (req, res) => {
   if (tag) query.tag = tag
 
   if (search) {
-    const safeSearch = escapeRegex(search)
+    const safeSearch = escapeRegex(String(search).slice(0, 100))
     query.$or = [
       { name: { $regex: safeSearch, $options: 'i' } },
       { description: { $regex: safeSearch, $options: 'i' } },
@@ -70,7 +103,7 @@ exports.getProducts = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     total,
-    page: Number(page),
+    page,
     pages: Math.ceil(total / limit),
     products,
   })
@@ -78,6 +111,9 @@ exports.getProducts = asyncHandler(async (req, res) => {
 
 // @route   GET /api/products/:id
 exports.getProduct = asyncHandler(async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Product not found' })
+  }
   const product = await Product.findById(req.params.id)
     .populate('shop', 'name category location rating')
     .populate('reviews.user', 'name avatar')
@@ -91,6 +127,9 @@ exports.getProduct = asyncHandler(async (req, res) => {
 
 // @route   POST /api/products
 exports.createProduct = asyncHandler(async (req, res) => {
+  if (!isValidId(req.body.shop)) {
+    return res.status(400).json({ success: false, message: 'Choose a valid shop for this product' })
+  }
   const shop = await Shop.findById(req.body.shop)
 
   if (!shop) {
@@ -101,8 +140,14 @@ exports.createProduct = asyncHandler(async (req, res) => {
     return res.status(403).json({ success: false, message: 'Not authorized' })
   }
 
+  const fields = pickEditableFields(req.body)
+  const numberError = validateProductNumbers(fields)
+  if (numberError) {
+    return res.status(400).json({ success: false, message: numberError })
+  }
+
   const product = await Product.create({
-    ...pickEditableFields(req.body),
+    ...fields,
     shop: shop._id, // from the verified shop lookup above, never trusted raw from the body
   })
   res.status(201).json({ success: true, product })
@@ -110,19 +155,29 @@ exports.createProduct = asyncHandler(async (req, res) => {
 
 // @route   PUT /api/products/:id
 exports.updateProduct = asyncHandler(async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Product not found' })
+  }
   let product = await Product.findById(req.params.id).populate('shop')
 
   if (!product) {
     return res.status(404).json({ success: false, message: 'Product not found' })
   }
 
-  if (product.shop.owner.toString() !== req.user.id && req.user.role !== 'admin') {
+  // Fix: if the shop was deleted, product.shop is null and this crashed with a 500
+  if (product.shop?.owner?.toString() !== req.user.id && req.user.role !== 'admin') {
     return res.status(403).json({ success: false, message: 'Not authorized' })
+  }
+
+  const fields = pickEditableFields(req.body) // shop/rating/numReviews/reviews/isActive can never be touched here
+  const numberError = validateProductNumbers(fields)
+  if (numberError) {
+    return res.status(400).json({ success: false, message: numberError })
   }
 
   product = await Product.findByIdAndUpdate(
     req.params.id,
-    pickEditableFields(req.body), // shop/rating/numReviews/reviews/isActive can never be touched here
+    fields,
     { new: true, runValidators: true }
   )
 
@@ -131,13 +186,16 @@ exports.updateProduct = asyncHandler(async (req, res) => {
 
 // @route   DELETE /api/products/:id
 exports.deleteProduct = asyncHandler(async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Product not found' })
+  }
   const product = await Product.findById(req.params.id).populate('shop')
 
   if (!product) {
     return res.status(404).json({ success: false, message: 'Product not found' })
   }
 
-  if (product.shop.owner.toString() !== req.user.id && req.user.role !== 'admin') {
+  if (product.shop?.owner?.toString() !== req.user.id && req.user.role !== 'admin') {
     return res.status(403).json({ success: false, message: 'Not authorized' })
   }
 
@@ -163,10 +221,30 @@ exports.addReview = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Comment is required' })
   }
 
-  const product = await Product.findById(req.params.id)
+  if (!isValidId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Product not found' })
+  }
+  const product = await Product.findById(req.params.id).populate('shop', 'owner')
 
   if (!product) {
     return res.status(404).json({ success: false, message: 'Product not found' })
+  }
+
+  // Fix: sellers could review (and boost the rating of) their own products
+  if (product.shop?.owner?.toString() === req.user.id) {
+    return res.status(403).json({ success: false, message: "You can't review your own product" })
+  }
+
+  // Fix: anyone with an account could post a review without buying, which
+  // makes fake reviews easy. Only customers whose order with this product
+  // has been delivered can review it.
+  const hasDeliveredOrder = await Order.exists({
+    user: req.user.id,
+    orderStatus: 'delivered',
+    'items.product': product._id,
+  })
+  if (!hasDeliveredOrder) {
+    return res.status(403).json({ success: false, message: 'You can review this product after your order is delivered' })
   }
 
   const alreadyReviewed = product.reviews.find(
@@ -180,7 +258,10 @@ exports.addReview = asyncHandler(async (req, res) => {
   const review = { user: req.user.id, name: req.user.name, rating: numericRating, comment: comment.trim() }
   product.reviews.push(review)
   product.numReviews = product.reviews.length
-  product.rating = product.reviews.reduce((acc, r) => acc + r.rating, 0) / product.reviews.length
+  // Rounded to one decimal place (4.333333 → 4.3)
+  product.rating = Math.round(
+    (product.reviews.reduce((acc, r) => acc + r.rating, 0) / product.reviews.length) * 10
+  ) / 10
 
   await product.save()
   res.status(201).json({ success: true, message: 'Review added' })

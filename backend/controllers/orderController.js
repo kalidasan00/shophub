@@ -11,19 +11,60 @@ const Shop = require('../models/Shop')
 // returns a clean error instead of taking the site down.
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next)
 
+// TODO: confirm real delivery charges. Keep these the same as the
+// frontend cart and checkout pages.
+const FREE_SHIPPING_MIN = 50
+const SHIPPING_FEE = 9.99
+
+// Only cash on delivery is live. Card and UPI stay blocked here as well as
+// in the UI, so nobody can create an order that looks paid by card.
+const ALLOWED_PAYMENT_METHODS = ['cod']
+
+// Upper limit per line item, to stop accidental or malicious huge orders
+const MAX_QTY_PER_ITEM = 100
+
 // @route   POST /api/orders
 exports.createOrder = asyncHandler(async (req, res) => {
-  const { items, shippingAddress, paymentMethod, couponCode } = req.body
+  const { items, shippingAddress, paymentMethod = 'cod', couponCode } = req.body
 
-  if (!items || items.length === 0) {
+  if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ success: false, message: 'No items in order' })
   }
 
-  // Fix: the whole operation now runs in a transaction. Previously, if
-  // item 3 of 5 failed the stock check, items 1-2 had already had their
-  // stock decremented and saved with no order ever created — inventory
-  // silently vanished with nothing to show for it. A transaction makes
-  // this all-or-nothing: any failure rolls back every change made so far.
+  // Fix: quantity was never checked. A negative quantity passed the stock
+  // filter ($gte a negative number is always true), so $inc ADDED stock
+  // and the order total went negative.
+  for (const item of items) {
+    const qty = Number(item.quantity)
+    if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY_PER_ITEM) {
+      return res.status(400).json({ success: false, message: `Quantity must be a whole number between 1 and ${MAX_QTY_PER_ITEM}` })
+    }
+    if (!mongoose.Types.ObjectId.isValid(item.product)) {
+      return res.status(400).json({ success: false, message: 'Invalid product in order' })
+    }
+  }
+
+  if (!ALLOWED_PAYMENT_METHODS.includes(paymentMethod)) {
+    return res.status(400).json({ success: false, message: 'This payment method is not available yet. Choose Cash on Delivery.' })
+  }
+
+  // Fix: the frontend accepts the coupon in any case ("save10"), but this
+  // check was case-sensitive, so the customer saw a discount at checkout
+  // and was then charged the full price.
+  const normalisedCoupon = typeof couponCode === 'string' ? couponCode.trim().toUpperCase() : ''
+  const couponValid = normalisedCoupon === 'SAVE10'
+
+  // Clean up the phone number before it reaches the model validator
+  const address = { ...(shippingAddress || {}) }
+  if (typeof address.phone === 'string') {
+    let digits = address.phone.replace(/\D/g, '')
+    if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2)
+    if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
+    address.phone = digits
+  }
+
+  // The whole operation runs in a transaction: any failure rolls back
+  // every stock change made so far.
   const session = await mongoose.startSession()
   try {
     session.startTransaction()
@@ -32,45 +73,39 @@ exports.createOrder = asyncHandler(async (req, res) => {
     const verifiedItems = []
 
     for (const item of items) {
+      const qty = Number(item.quantity)
       const product = await Product.findById(item.product).session(session)
       if (!product) {
-        throw Object.assign(new Error(`Product ${item.product} not found`), { status: 404 })
+        throw Object.assign(new Error('A product in your cart is no longer available'), { status: 404 })
       }
 
-      // Fix: previously read stock, checked it, then wrote the decrement
-      // in a separate save() — two requests for the last unit could both
-      // pass the check before either write landed, overselling stock.
-      // findOneAndUpdate with the stock check baked into the filter makes
-      // the check-and-decrement a single atomic DB operation.
+      // Atomic check-and-decrement so two buyers can't both take the last unit
       const updatedProduct = await Product.findOneAndUpdate(
-        { _id: item.product, stock: { $gte: item.quantity } },
-        { $inc: { stock: -item.quantity } },
+        { _id: item.product, stock: { $gte: qty } },
+        { $inc: { stock: -qty } },
         { new: true, session }
       )
       if (!updatedProduct) {
         throw Object.assign(new Error(`${product.name} is out of stock`), { status: 400 })
       }
 
-      subtotal += product.price * item.quantity
+      subtotal += product.price * qty
 
-      // Fix: previously saved the client-submitted `items` array as-is,
-      // including whatever `price` the frontend sent. The order *total*
-      // was computed from the real DB price, but each line item's stored
-      // price was still attacker-controlled — and vendor payouts /
-      // analytics are calculated from item.price downstream, so a
-      // tampered cart could corrupt vendor revenue, not just the display.
       verifiedItems.push({
         product: product._id,
         name: product.name,
         price: product.price, // always from DB, never from req.body
-        quantity: item.quantity,
-        selectedSize: item.selectedSize,
-        selectedColor: item.selectedColor,
+        quantity: qty,
+        // Fix: these were saved as selectedSize / selectedColor, but the
+        // Order model only has `size` / `color`, so Mongoose silently
+        // dropped them and sellers never saw the chosen size or colour.
+        size: item.selectedSize || item.size || '',
+        color: item.selectedColor || item.color || '',
       })
     }
 
-    const discount = couponCode === 'SAVE10' ? subtotal * 0.1 : 0
-    const shippingCost = subtotal > 50 ? 0 : 9.99
+    const discount = couponValid ? subtotal * 0.1 : 0
+    const shippingCost = subtotal > FREE_SHIPPING_MIN ? 0 : SHIPPING_FEE
     const total = subtotal - discount + shippingCost
 
     const [order] = await Order.create(
@@ -78,13 +113,13 @@ exports.createOrder = asyncHandler(async (req, res) => {
         {
           user: req.user.id,
           items: verifiedItems,
-          shippingAddress,
+          shippingAddress: address,
           paymentMethod,
           subtotal,
           discount,
           shippingCost,
           total,
-          couponCode: couponCode || '',
+          couponCode: couponValid ? normalisedCoupon : '',
         },
       ],
       { session }
@@ -94,8 +129,17 @@ exports.createOrder = asyncHandler(async (req, res) => {
     res.status(201).json({ success: true, order })
   } catch (err) {
     await session.abortTransaction()
+
+    // Fix: a missing or invalid address field (e.g. bad phone number) came
+    // back as a 500 "server error" with Mongoose's raw message. It is the
+    // customer's input, so return 400 with a readable message.
+    if (err.name === 'ValidationError') {
+      const first = Object.values(err.errors)[0]
+      return res.status(400).json({ success: false, message: first?.message || 'Check your delivery details and try again' })
+    }
+
     const status = err.status || 500
-    res.status(status).json({ success: false, message: err.message || 'Failed to create order' })
+    res.status(status).json({ success: false, message: status === 500 ? 'Failed to create order' : err.message })
   } finally {
     session.endSession()
   }
@@ -114,13 +158,15 @@ exports.getMyOrders = asyncHandler(async (req, res) => {
 exports.getOrder = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id)
     .populate('user', 'name email')
-    .populate('items.product', 'name icon price')
+    .populate('items.product', 'name icon price images')
 
   if (!order) {
     return res.status(404).json({ success: false, message: 'Order not found' })
   }
 
-  if (order.user._id.toString() !== req.user.id && req.user.role !== 'admin') {
+  // Fix: if the customer's account was deleted, order.user is null and
+  // this line crashed with a 500. Treat it as "not yours" unless admin.
+  if (order.user?._id?.toString() !== req.user.id && req.user.role !== 'admin') {
     return res.status(403).json({ success: false, message: 'Not authorized' })
   }
 
@@ -187,7 +233,7 @@ exports.getShopOrders = asyncHandler(async (req, res) => {
 
   const orders = await Order.find({ 'items.product': { $in: shopProductIds } })
     .populate('user', 'name email')
-    .populate('items.product', 'name icon price shop')
+    .populate('items.product', 'name icon price shop images')
     .sort({ createdAt: -1 })
 
   const annotated = orders.map((order) => {

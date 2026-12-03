@@ -10,6 +10,11 @@ const orderItemSchema = new mongoose.Schema({
   color: { type: String, default: '' },
 })
 
+// New fields are only required on NEW orders. Older orders saved before
+// these fields existed can still be updated (e.g. status changes) without
+// failing validation.
+const requiredOnCreate = function () { return this.isNew }
+
 const orderSchema = new mongoose.Schema({
   user: {
     type: mongoose.Schema.Types.ObjectId,
@@ -18,6 +23,14 @@ const orderSchema = new mongoose.Schema({
   },
   items: [orderItemSchema],
   shippingAddress: {
+    // New: who receives the parcel and how the courier can reach them
+    fullName: { type: String, trim: true, required: requiredOnCreate },
+    phone: {
+      type: String,
+      trim: true,
+      required: requiredOnCreate,
+      match: [/^[6-9]\d{9}$/, 'Please enter a valid 10-digit mobile number'],
+    },
     street: { type: String, required: true },
     city: { type: String, required: true },
     state: { type: String, required: true },
@@ -27,7 +40,9 @@ const orderSchema = new mongoose.Schema({
   paymentMethod: {
     type: String,
     enum: ['card', 'cod', 'upi'],
-    default: 'card',
+    // Fix: was 'card', but card payments are not live. COD is the only
+    // working method, so an order with no method set should not look paid by card.
+    default: 'cod',
   },
   paymentStatus: {
     type: String,

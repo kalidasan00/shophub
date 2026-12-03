@@ -68,7 +68,10 @@ const shopSchema = new mongoose.Schema({
   }],
   since: {
     type: String,
-    default: new Date().getFullYear().toString(),
+    // Fix: was `new Date().getFullYear().toString()`, which runs once when
+    // the server starts. A server started in 2026 kept stamping "2026" on
+    // shops created in 2027. A function runs fresh for each new shop.
+    default: () => new Date().getFullYear().toString(),
   },
 }, { timestamps: true })
 
