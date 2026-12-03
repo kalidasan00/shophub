@@ -5,12 +5,39 @@ import Link from 'next/link'
 import { MapPin, Star, ShoppingCart, Store, Heart, ChevronLeft, AlertTriangle } from 'lucide-react'
 import useCartStore from '@/store/useCartStore'
 import ProductCard from '@/components/ui/ProductCard'
-import { colors, font, radius, shadow, transition } from '@/lib/styles'
+import { colors, font, radius, transition } from '@/lib/styles'
 
 const productTabs = ['All', 'Popular', 'New', 'Sale', 'Top Rated', 'Fresh']
 
-export default function ShopPageClient({ shop, initialProducts, loadError }) {
-  const [products] = useState(initialProducts)
+type ShopGradient = { from: string; to: string; direction: string }
+
+type Shop = {
+  name: string
+  logo?: string
+  banner?: string
+  coverImage?: string
+  badge?: string
+  rating?: number
+  numReviews?: number
+  location?: string
+  gradient?: ShopGradient
+}
+
+type Product = {
+  _id: string
+  tag?: string
+  numReviews?: number
+  [key: string]: any // other fields passed through to ProductCard
+}
+
+type ShopPageClientProps = {
+  shop: Shop | null
+  initialProducts: Product[]
+  loadError?: boolean
+}
+
+export default function ShopPageClient({ shop, initialProducts, loadError }: ShopPageClientProps) {
+  const [products] = useState<Product[]>(initialProducts)
   const [activeTab, setActiveTab] = useState('All')
   const [saved, setSaved] = useState(false)
   const addItem = useCartStore((state) => state.addItem)
@@ -20,7 +47,7 @@ export default function ShopPageClient({ shop, initialProducts, loadError }) {
     ? products
     : products.filter((p) => p.tag === activeTab)
 
-  const handleAddToCart = (product) => {
+  const handleAddToCart = (product: Product) => {
     addItem({ ...product, id: product._id })
   }
 
@@ -109,7 +136,7 @@ export default function ShopPageClient({ shop, initialProducts, loadError }) {
       <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '0 1rem' }}>
 
         <div style={{ marginTop: '-40px', position: 'relative' }}>
-          <div style={{ backgroundColor: colors.white, borderRadius: '18px', padding: '14px 16px', boxShadow: shadow?.md || '0 8px 24px rgba(20,20,43,0.08)', display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ backgroundColor: colors.white, borderRadius: '18px', padding: '14px 16px', boxShadow: '0 8px 24px rgba(20,20,43,0.08)', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ width: '52px', height: '52px', minWidth: '52px', borderRadius: '14px', backgroundColor: colors.surface, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0, border: `1px solid ${colors.border}` }}>
               {shop.logo
                 ? <img src={shop.logo} alt={shop.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -129,7 +156,7 @@ export default function ShopPageClient({ shop, initialProducts, loadError }) {
                 )}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                {shop.rating > 0 && (
+                {(shop.rating ?? 0) > 0 && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
                     <Star size={11} fill="#F59E0B" color="#F59E0B" />
                     <span style={{ fontSize: '11.5px', fontWeight: '700', color: colors.dark }}>{shop.rating}</span>
