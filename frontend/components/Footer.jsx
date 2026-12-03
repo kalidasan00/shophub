@@ -252,6 +252,22 @@ export default function Footer() {
                 <Link href="/privacy" className="ftr-link" style={{ fontSize: '0.75rem' }}>Privacy</Link>
                 <Link href="/terms" className="ftr-link" style={{ fontSize: '0.75rem' }}>Terms</Link>
                 <Link href="/cookies" className="ftr-link" style={{ fontSize: '0.75rem' }}>Cookies</Link>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
               </div>
             </div>
           </div>
